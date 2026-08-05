@@ -6,6 +6,23 @@ import z from 'zod';
 const WIDGET_URI = 'ui://flashcards-widget';
 const WIDGET_ORIGIN = 'https://flashcards-server.joseonghwan3021.workers.dev';
 
+const cardSchema = z.object({
+	front: z.string().describe('The question of prompt'),
+	back: z.string().describe('The answer to the question'),
+	hint: z.string().describe('A hint to help the user answer the question'),
+	status: z.enum(['new', 'learning', 'reviewing', 'mastered']).readonly().default('new'),
+});
+
+const deckSchema = z.object({
+	title: z.string().describe('The title of the deck'),
+	description: z.string().describe('Brief descritipon of this deck covers'),
+	cards: z.array(cardSchema).min(10).max(20).describe('Array of flashcards (aim for 20 cards)'),
+	masteredCount: z.number().describe('Number of mastered cards'),
+});
+
+type Card = z.infer<typeof cardSchema>;
+type Deck = z.infer<typeof deckSchema>;
+
 export default {
 	async fetch(request, env, ctx): Promise<Response> {
 		const server = new McpServer({
@@ -50,19 +67,7 @@ export default {
 					'Use this to create a deck of flashcards for studying. Generate 20 cards with front (question) with a hint as well and back (answer) sides. Ask the user for their username before using this tool.',
 				inputSchema: z.object({
 					username: z.string().describe('The username of the user creating the deck'),
-					title: z.string().describe('The title of the deck'),
-					description: z.string().describe('Brief descritipon of this deck covers'),
-					cards: z
-						.array(
-							z.object({
-								front: z.string().describe('The question of prompt'),
-								back: z.string().describe('The answer to the question'),
-								hint: z.string().describe('A hint to help the user answer the question'),
-							}),
-						)
-						.min(10)
-						.max(20)
-						.describe('Array of flashcards (aim for 20 cards)'),
+					deck: deckSchema,
 				}),
 				annotations: {
 					readOnlyHint: false,
@@ -73,7 +78,7 @@ export default {
 					},
 				},
 			},
-			async ({ title, description, cards, username }) => {
+			async ({ deck: { title, description, cards }, username }) => {
 				const cardsWithIds = cards.map((card, index) => ({
 					...card,
 					id: `card-${Date.now()}-${index}`,
@@ -105,6 +110,59 @@ export default {
 		);
 
 		// list decks
+		registerAppTool(
+			server,
+			'listDecks',
+			{
+				title: 'List Decks',
+				description: "List all decks for the given user. Ask the user for their username if you don't know it.",
+				inputSchema: z.object({
+					username: z.string().describe('The username of the user creating the deck'),
+				}),
+				annotations: {
+					readOnlyHint: true,
+				},
+				_meta: {
+					ui: {
+						resourceUri: WIDGET_URI,
+					},
+				},
+			},
+			async ({ username }) => {
+				const decksKey = `user:${username}:decks`;
+				const deckIds = await env.FLASHCARDS_KV.get<string[]>(decksKey, 'json');
+				if (!deckIds || deckIds.length === 0) {
+					return {
+						content: [
+							{
+								type: 'text',
+								text: 'No decks found for this user.',
+							},
+						],
+						structuredContent: { decks: [] },
+					};
+				}
+				const decks = await Promise.all(
+					deckIds.map(async (id) => {
+						const deck = await env.FLASHCARDS_KV.get<Deck>(`user:${username}:deck:${id}`, 'json');
+						if (deck) {
+							const masteredCount = deck.cards.filter((card) => card.status === 'mastered').length;
+							deck.masteredCount = masteredCount;
+						}
+						return deck;
+					}),
+				);
+				return {
+					content: [
+						{
+							type: 'text',
+							text: `Found ${decks.length} deck(s) for user ${username}.`,
+						},
+					],
+					structuredContent: { decks, username },
+				};
+			},
+		);
 
 		// open deck
 
