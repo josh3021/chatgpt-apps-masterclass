@@ -4,6 +4,7 @@ import { createMcpHandler } from 'agents/mcp';
 import z from 'zod';
 
 const WIDGET_URI = 'ui://flashcards-widget';
+const WIDGET_ORIGIN = 'https://flashcards-server.joseonghwan3021.workers.dev';
 
 export default {
 	async fetch(request, env, ctx): Promise<Response> {
@@ -23,9 +24,10 @@ export default {
 						_meta: {
 							ui: {
 								csp: {
-									connectDomains: ['https://*.workers.dev'],
+									connectDomains: [WIDGET_ORIGIN],
 									resourceDomains: [
-										'https://*.workers.dev',
+										WIDGET_ORIGIN,
+										'https://cdn.openai.com',
 										'https://fonts.googleapis.com',
 										'https://fonts.gstatic.com',
 										'https://image.tmdb.org',
