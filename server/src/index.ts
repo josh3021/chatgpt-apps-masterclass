@@ -12,7 +12,7 @@ import {
 	fetchUpcomingMovies,
 } from './fetcher';
 
-const WIDGET_URI = 'ui://movies-widget';
+const WIDGET_URI = 'ui://flashcards-widget';
 const WIDGET_DOMAIN = 'https://server.joseonghwan3021.workers.dev';
 const WIDGET_RESOURCE_DOMAINS = [WIDGET_DOMAIN, 'https://image.tmdb.org'];
 
@@ -21,11 +21,11 @@ export default {
 		const API_KEY = env.API_KEY;
 
 		const server = new McpServer({
-			name: 'Movies',
+			name: 'Flashcard Server',
 			version: '1.0',
 		});
 
-		registerAppResource(server, 'Movies Widget', WIDGET_URI, { description: 'Dev widget' }, async () => {
+		registerAppResource(server, 'Flashcard Widget', WIDGET_URI, { description: 'Flashcard widget' }, async () => {
 			const html = await env.ASSETS.fetch(new URL('/index.html', request.url));
 			if (!html.ok) {
 				throw new Error(`Failed to load widget HTML: ${html.status} ${html.statusText}`);
