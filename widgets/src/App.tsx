@@ -1,40 +1,28 @@
-import { useApp } from "@modelcontextprotocol/ext-apps/react";
+import { useApp, useHostStyles } from "@modelcontextprotocol/ext-apps/react";
 import { LoadingIndicator } from "@openai/apps-sdk-ui/components/Indicator";
 import { useState } from "react";
-import { MoviesList } from "./movie-list";
-import { MovieDetails } from "./movie-details";
-import type { MovieDetail, MoviesResponse } from "./types";
-
-interface ToolOutput {
-  movies?: MoviesResponse;
-  movie?: MovieDetail;
-}
 
 export default function App() {
-  const [toolOutput, setToolOutput] = useState<ToolOutput | null>(null);
+  const [toolOutput, setToolOutput] = useState<object | null>(null);
 
-  useApp({
+  const { app } = useApp({
     appInfo: {
-      name: "Movies Client",
+      name: "Flashcard Client",
       version: "1.0",
     },
     capabilities: {},
     onAppCreated: (app) => {
       app.ontoolresult = (result) => {
         if (result.structuredContent) {
-          setToolOutput(result.structuredContent as ToolOutput);
+          setToolOutput(result.structuredContent);
         }
       };
     },
   });
 
-  if (toolOutput?.movies) {
-    return <MoviesList movies={toolOutput.movies} />;
-  }
+  useHostStyles(app, app?.getHostContext());
 
-  if (toolOutput?.movie) {
-    return <MovieDetails movie={toolOutput.movie} />;
-  }
+  console.log(toolOutput);
 
   return (
     <div className="items-center justify-center flex min-h-50">

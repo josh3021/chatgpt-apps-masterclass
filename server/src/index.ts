@@ -2,35 +2,18 @@ import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from '@model
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { createMcpHandler } from 'agents/mcp';
 import z from 'zod';
-import {
-	fetchMovieByGenre,
-	fetchMovieDetails,
-	fetchMovieGenres,
-	fetchMovieReviews,
-	fetchNowPlayingMovies,
-	fetchSimilarMovies,
-	fetchUpcomingMovies,
-} from './fetcher';
 
 const WIDGET_URI = 'ui://flashcards-widget';
-const WIDGET_DOMAIN = 'https://server.joseonghwan3021.workers.dev';
-const WIDGET_RESOURCE_DOMAINS = [WIDGET_DOMAIN, 'https://image.tmdb.org'];
 
 export default {
 	async fetch(request, env, ctx): Promise<Response> {
-		const API_KEY = env.API_KEY;
-
 		const server = new McpServer({
 			name: 'Flashcard Server',
 			version: '1.0',
 		});
 
-		registerAppResource(server, 'Flashcard Widget', WIDGET_URI, { description: 'Flashcard widget' }, async () => {
-			const html = await env.ASSETS.fetch(new URL('/index.html', request.url));
-			if (!html.ok) {
-				throw new Error(`Failed to load widget HTML: ${html.status} ${html.statusText}`);
-			}
-
+		registerAppResource(server, 'Flashcard Widget', WIDGET_URI, { description: 'Flashcard Widget' }, async () => {
+			const html = await env.ASSETS.fetch(new URL('http://hello/index.html'));
 			return {
 				contents: [
 					{
@@ -49,216 +32,85 @@ export default {
 									],
 								},
 							},
-							'openai/widgetDescription': 'An interactive list of movies with posters, ratings, release dates, and details.',
-							'openai/widgetPrefersBorder': true,
-							'openai/widgetCSP': {
-								resource_domains: WIDGET_RESOURCE_DOMAINS,
-							},
 						},
 					},
 				],
 			};
 		});
 
+		// create deck
 		registerAppTool(
 			server,
-			'get-upcoming-movies',
+			'create-deck',
 			{
-				title: 'Get Upcoming Movies',
+				title: 'Create Deck',
 				description:
-					'Use this when user wants to get the movies that are going to be released soon or in the near future. Do not use this for movies that are currently playing or have already released or available for streaming.',
-				inputSchema: {},
-				annotations: { readOnlyHint: true },
+					'Use this to create a deck of flashcards for studying. Generate 20 cards with front (question) with a hint as well and back (answer) sides. Ask the user for their username before using this tool.',
+				inputSchema: z.object({
+					username: z.string().describe('The username of the user creating the deck'),
+					title: z.string().describe('The title of the deck'),
+					description: z.string().describe('Brief descritipon of this deck covers'),
+					cards: z
+						.array(
+							z.object({
+								front: z.string().describe('The question of prompt'),
+								back: z.string().describe('The answer to the question'),
+								hint: z.string().describe('A hint to help the user answer the question'),
+							}),
+						)
+						.min(10)
+						.max(20)
+						.describe('Array of flashcards (aim for 20 cards)'),
+				}),
+				annotations: {
+					readOnlyHint: false,
+				},
 				_meta: {
 					ui: {
 						resourceUri: WIDGET_URI,
 					},
-					'openai/outputTemplate': WIDGET_URI,
-					'openai/toolInvocation/invoking': 'Fetching upcoming movies...',
-					'openai/toolInvocation/invoked': 'Done!',
 				},
 			},
-			async () => {
-				const movies = await fetchUpcomingMovies(API_KEY);
+			async ({ title, description, cards, username }) => {
+				const cardsWithIds = cards.map((card, index) => ({
+					...card,
+					id: `card-${Date.now()}-${index}`,
+					status: 'new',
+				}));
+				const deck = {
+					id: `deck-${Date.now()}`,
+					title,
+					description,
+					cards: cardsWithIds,
+					createdAt: new Date().toISOString(),
+				};
+				const decksKey = `user:${username}:decks`;
+				await env.FLASHCARDS_KV.put(`user:${username}:deck:${deck.id}`, JSON.stringify(deck));
+				const existingIds = await env.FLASHCARDS_KV.get<string[]>(decksKey, 'json');
+				const deckIds = existingIds || [];
+				deckIds.push(deck.id);
+				await env.FLASHCARDS_KV.put(decksKey, JSON.stringify(deckIds));
 				return {
-					content: [{ text: 'stuff', type: 'text' }],
-					structuredContent: { movies },
+					content: [
+						{
+							type: 'text',
+							text: `Deck [title: ${title}, cards: ${cards.length}] has been created successfully.`,
+						},
+					],
+					structuredContent: { deck, username },
 				};
 			},
 		);
 
-		registerAppTool(
-			server,
-			'get-now-playing-movies',
-			{
-				title: 'Get Now Playing Movies',
-				description:
-					'Use this when user wants to get the movies that are currently playing. Do not use this for currently streaming movies or movies or to check the upcoming releases. Do not use this to find a specific movie.',
-				inputSchema: {},
-				annotations: { readOnlyHint: true },
-				_meta: {
-					ui: {
-						resourceUri: WIDGET_URI,
-					},
-					'openai/outputTemplate': WIDGET_URI,
-					'openai/toolInvocation/invoking': 'Fetching now playing movies...',
-					'openai/toolInvocation/invoked': 'Done!',
-				},
-			},
-			async () => {
-				const movies = await fetchNowPlayingMovies(API_KEY);
-				return {
-					content: [{ text: 'stuff', type: 'text' }],
-					structuredContent: { movies },
-				};
-			},
-		);
+		// list decks
 
-		registerAppTool(
-			server,
-			'get-similar-movies',
-			{
-				title: 'Get Similar Movies',
-				description:
-					'Use this when user wants to get the movies that are similar to a given movie. Requires a movie ID from a previous list. Do not use before identifying a specific movie.',
-				inputSchema: {
-					movieId: z
-						.number()
-						.positive()
-						.describe(
-							'The ID of the movie to find similar movies for. Obtained by calling other tools first like `get-upcoming-movies` or `get-now-playing-movies`',
-						),
-				},
-				annotations: { readOnlyHint: true },
-				_meta: {
-					ui: {
-						resourceUri: WIDGET_URI,
-					},
-					'openai/outputTemplate': WIDGET_URI,
-					'openai/toolInvocation/invoking': 'Fetching similar movies...',
-					'openai/toolInvocation/invoked': 'Done!',
-				},
-			},
-			async ({ movieId }) => {
-				const movies = await fetchSimilarMovies(movieId, API_KEY);
-				return {
-					content: [{ text: 'stuff', type: 'text' }],
-					structuredContent: { movies },
-				};
-			},
-		);
+		// open deck
 
-		registerAppTool(
-			server,
-			'get-movie-reviews',
-			{
-				title: 'Get Movie Reviews',
-				description:
-					'Use this when user wants to get the reviews for a given movie. Requires a movie ID from a previous list. Do not use before identifying a specific movie.',
-				inputSchema: {
-					movieId: z
-						.number()
-						.positive()
-						.describe(
-							'The ID of the movie to find similar movies for. Obtained by calling other tools first like `get-upcoming-movies` or `get-now-playing-movies`',
-						),
-				},
-				annotations: { readOnlyHint: true },
-				_meta: {
-					'openai/toolInvocation/invoking': 'Fetching similar movies...',
-					'openai/toolInvocation/invoked': 'Done!',
-				},
-			},
-			async ({ movieId }) => {
-				const reviews = await fetchMovieReviews(movieId, API_KEY);
-				return {
-					content: [{ text: JSON.stringify(reviews), type: 'text' }],
-				};
-			},
-		);
+		// mark card (private)
 
-		registerAppTool(
-			server,
-			'get-movie-genres',
-			{
-				title: 'Get Movie Genres',
-				description:
-					'Use this to get the list of genres ID. This should be used before calling to `get-movies-by-genre` tool. Do not use this to search for a specific movie.',
-				annotations: { readOnlyHint: true },
-				_meta: {
-					'openai/toolInvocation/invoking': 'Fetching movie genres...',
-					'openai/toolInvocation/invoked': 'Done!',
-				},
-			},
-			async () => {
-				const genres = await fetchMovieGenres(API_KEY);
-				return {
-					content: [{ text: JSON.stringify(genres), type: 'text' }],
-				};
-			},
-		);
+		// reset deck (private)
 
-		registerAppTool(
-			server,
-			'get-movies-by-genre',
-			{
-				title: 'Get Movies by Genre',
-				description: 'Use this when user wants to find movies by a specific genre. Use `get-movie-genres` first to get the genre ID.',
-				inputSchema: {
-					genreId: z
-						.number()
-						.positive()
-						.describe(
-							'The ID of the genre to find movies for. Obtained by calling `get-movie-genres` first. (e.g. 123 for Action, 456 for Comedy)',
-						),
-				},
-				annotations: { readOnlyHint: true },
-				_meta: {
-					ui: {
-						resourceUri: WIDGET_URI,
-					},
-					'openai/outputTemplate': WIDGET_URI,
-					'openai/toolInvocation/invoking': 'Fetching movies by genre...',
-					'openai/toolInvocation/invoked': 'Done!',
-				},
-			},
-			async ({ genreId }) => {
-				const movies = await fetchMovieByGenre(genreId, API_KEY);
-				return {
-					content: [{ text: 'stuff', type: 'text' }],
-					structuredContent: { movies },
-				};
-			},
-		);
-
-		registerAppTool(
-			server,
-			'get-movie-details',
-			{
-				title: 'Get Movie Details',
-				description:
-					'Use this when user wants to get the details of a specific movie. Details like synopsis, cast, production company, and release date. Requires a movie ID from a previous list. Do not use before identifying a specific movie. Do not use this before identifying a specific movie.',
-				inputSchema: {
-					movieId: z.number().positive().describe('The ID of the movie to get details for. Obtained by any of the list movie tools.'),
-				},
-				annotations: { readOnlyHint: true },
-				_meta: {
-					ui: {
-						resourceUri: WIDGET_URI,
-					},
-					'openai/outputTemplate': WIDGET_URI,
-					'openai/toolInvocation/invoking': 'Fetching movie details...',
-					'openai/toolInvocation/invoked': 'Done!',
-				},
-			},
-			async ({ movieId }) => {
-				const movie = await fetchMovieDetails(movieId, API_KEY);
-				return {
-					content: [{ text: 'stuff', type: 'text' }],
-					structuredContent: { movie },
-				};
-			},
-		);
+		// delete deck
 
 		const handler = createMcpHandler(server);
 
