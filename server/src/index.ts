@@ -112,7 +112,7 @@ export default {
 		// list decks
 		registerAppTool(
 			server,
-			'listDecks',
+			'list-decks',
 			{
 				title: 'List Decks',
 				description: "List all decks for the given user. Ask the user for their username if you don't know it.",
@@ -165,12 +165,92 @@ export default {
 		);
 
 		// open deck
+		registerAppTool(
+			server,
+			'open-deck',
+			{
+				title: 'Open Deck',
+				description: "Open a deck for the given user. Ask the user for their username if you don't know it.",
+				inputSchema: z.object({
+					username: z.string().describe('The username of the user created'),
+					deckId: z.string().describe('The ID of the deck to open'),
+				}),
+				annotations: {
+					readOnlyHint: true,
+				},
+				_meta: {
+					ui: {
+						resourceUri: WIDGET_URI,
+					},
+				},
+			},
+			async ({ username, deckId }) => {
+				const deckKey = `user:${username}:deck:${deckId}`;
+				const deck = await env.FLASHCARDS_KV.get<Deck>(deckKey, 'json');
+				if (!deck) {
+					return {
+						content: [
+							{
+								type: 'text',
+								text: 'No deck found for this user and deck ID.',
+							},
+						],
+					};
+				}
+				return {
+					content: [
+						{
+							type: 'text',
+							text: `Studying ${deck.title} with ${deck.description} opened. ${JSON.stringify(deck)}`,
+						},
+					],
+					structuredContent: { deck, username, deckId },
+				};
+			},
+		);
 
 		// mark card (private)
 
 		// reset deck (private)
 
 		// delete deck
+		registerAppTool(
+			server,
+			'delete-deck',
+			{
+				title: 'Delete Deck',
+				description: "Delete a deck for the given user. Ask the user for their username if you don't know it.",
+				inputSchema: z.object({
+					username: z.string().describe('The username of the user created'),
+					deckId: z.string().describe('The ID of the deck to delete'),
+				}),
+				annotations: {
+					readOnlyHint: true,
+				},
+				_meta: {},
+			},
+			async ({ username, deckId }) => {
+				const deckKey = `user:${username}:deck:${deckId}`;
+				const deck = await env.FLASHCARDS_KV.get<Deck>(deckKey);
+
+				if (!deck) {
+					return {
+						content: [{ text: 'Deck not found', type: 'text' }],
+						structuredContent: { decks: [] },
+					};
+				}
+
+				await env.FLASHCARDS_KV.delete(deckKey);
+				return {
+					content: [
+						{
+							type: 'text',
+							text: `Deck ${deckId} deleted for user ${username}.`,
+						},
+					],
+				};
+			},
+		);
 
 		const handler = createMcpHandler(server);
 
